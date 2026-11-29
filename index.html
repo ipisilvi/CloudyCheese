@@ -12,7 +12,40 @@
     />
     <link rel="stylesheet" href="style.css" />
   </head>
-  <body>
+  <body class="app-locked">
+    <section class="login-screen" id="login-screen">
+      <div class="login-card">
+        <img src="img/logoCloudy.png" alt="Cloudy Cheese" class="login-logo" />
+        <span class="eyebrow">CLOUDY CHEESE / SALES MANAGEMENT</span>
+        <h1>Selamat datang!</h1>
+        <p>Masuk untuk mengakses pencatatan penjualan Cloudy Cheese.</p>
+        <form id="login-form">
+          <label
+            >Email<input
+              id="login-email"
+              type="email"
+              autocomplete="username"
+              placeholder="Email akun"
+              required
+          /></label>
+          <label
+            >Password<input
+              id="login-password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Password"
+              required
+          /></label>
+          <p class="form-error" id="login-error" role="alert"></p>
+          <button class="primary-btn full" id="login-submit" type="submit">
+            Masuk ke Dashboard
+          </button>
+        </form>
+        <small class="login-foot"
+          >Gunakan akun Cloudy Cheese yang sudah dibuat di Supabase.</small
+        >
+      </div>
+    </section>
     <aside class="sidebar">
       <div class="brand">
         <img
@@ -62,6 +95,13 @@
         <div class="top-actions">
           <span class="live-dot"></span><span class="today" id="today"></span
           ><button class="primary-btn" id="quick-add">＋ Transaksi Baru</button>
+          <button
+            class="outline-btn logout-btn"
+            id="logout-button"
+            type="button"
+          >
+            Keluar
+          </button>
         </div>
       </header>
 
@@ -537,6 +577,7 @@
       </div>
     </div>
     <div class="toast" id="toast"></div>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="script.js"></script>
   </body>
 </html>
