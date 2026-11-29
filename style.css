@@ -5,12 +5,15 @@
   --ink: #29253a;
   --muted: #89869a;
   --line: #eeeaf3;
+
   --purple: #8870c7;
   --purple-dark: #7055b3;
   --lav: #f3effb;
+
   --bg: #faf9fc;
   --green: #4b9b79;
-  --shadow: 0 8px 30px rgba(48, 35, 78, 0.045);
+
+  --shadow: 0 8px 30px rgba(80, 60, 120, 0.07);
 }
 body {
   margin: 0;
@@ -1024,13 +1027,104 @@ footer span {
 }
 
 .brand-text strong {
-  color: #643820;
-  font-size: 17px;
-  font-weight: 800;
+  color: #29253a;
 }
 
 .brand-text small {
-  color: #6f7f43;
-  font-size: 9px;
-  letter-spacing: 1px;
+  color: #8870c7;
+}
+
+/* SUPABASE AUTHENTICATION SCREEN */
+body.app-locked .sidebar,
+body.app-locked .main {
+  display: none;
+}
+
+.login-screen {
+  min-height: 100vh;
+  display: none;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at top left, #f3effb 0, transparent 42%), var(--bg);
+}
+
+body.app-locked .login-screen {
+  display: grid;
+}
+
+.login-card {
+  width: min(100%, 420px);
+  padding: 36px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: 0 20px 60px rgba(100, 80, 140, 0.1);
+  text-align: center;
+}
+
+.login-logo {
+  width: 92px;
+  height: 92px;
+  object-fit: contain;
+  margin-bottom: 16px;
+}
+
+.login-card h1 {
+  font:
+    800 26px Manrope,
+    sans-serif;
+  margin: 12px 0 8px;
+}
+
+.login-card > p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 0 0 24px;
+}
+
+.login-card form {
+  display: grid;
+  gap: 14px;
+  text-align: left;
+}
+
+.login-card label {
+  display: grid;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.login-card input {
+  width: 100%;
+  padding: 13px;
+}
+
+.login-card .form-error {
+  text-align: left;
+}
+
+.login-foot {
+  display: block;
+  margin-top: 20px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.logout-btn {
+  padding: 10px 12px;
+}
+
+@media (max-width: 700px) {
+  .login-card {
+    padding: 28px 22px;
+  }
+
+  .logout-btn {
+    padding: 9px 10px;
+    font-size: 10px;
+  }
 }
