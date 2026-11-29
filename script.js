@@ -1,47 +1,122 @@
 const PRICE = 10000;
 const SUPABASE_URL = "https://sxrowjjlfjxrurfwbtne.supabase.co";
-// Ganti teks di bawah dengan Publishable key dari Supabase > Settings > API Keys.
-// Jangan pernah memasukkan Secret key atau service_role key ke dalam website.
 const SUPABASE_PUBLISHABLE_KEY =
   "sb_publishable_Fh3FHi9vTNw3SSFNiiqpjQ_rWFInckC";
+
 const supabaseClient = window.supabase.createClient(
   SUPABASE_URL,
   SUPABASE_PUBLISHABLE_KEY,
 );
+
 let data = {
   stock: { thai: 38, matcha: 37 },
   cost: { thai: null, matcha: null },
   transactions: [],
 };
+
 let appReady = false;
+let activeReceipt = null;
+let activeReceiptBlob = null;
+
+// =====================================================
+// FORM PEMBELIAN DUA VARIAN
+// =====================================================
+
+function setupBasketForm() {
+  const productSelect = document.getElementById("product-select");
+  const oldQuantity = document.getElementById("quantity");
+
+  if (!productSelect || !oldQuantity) {
+    console.error("Elemen form transaksi tidak ditemukan.");
+    return;
+  }
+
+  // Ganti pilihan satu produk menjadi dua input jumlah produk.
+  const oldProductLabel = productSelect.closest("label");
+  const paymentRow = document.getElementById("payment").closest(".form-row");
+
+  oldProductLabel.outerHTML = `
+    <div class="form-row basket-row">
+      <label>
+        Thai Tea Cream Cheese
+        <input id="qty-thai" type="number" min="0" step="1" value="0">
+      </label>
+      <label>
+        Matcha Cream Cheese
+        <input id="qty-matcha" type="number" min="0" step="1" value="0">
+      </label>
+    </div>
+  `;
+
+  // Hapus input jumlah lama.
+  oldQuantity.closest("label").remove();
+
+  // Letakkan pilihan jumlah sebelum metode pembayaran.
+  const basketRow = document.querySelector(".basket-row");
+  paymentRow.parentNode.insertBefore(basketRow, paymentRow);
+
+  document.getElementById("qty-thai").addEventListener("input", updateTotal);
+  document.getElementById("qty-matcha").addEventListener("input", updateTotal);
+}
+
+setupBasketForm();
+
+// =====================================================
+// DATABASE SUPABASE
+// =====================================================
 
 async function loadData() {
   const { data: products, error: productError } = await supabaseClient
     .from("products")
     .select("*");
+
   if (productError) throw productError;
+
   const { data: transactions, error: transactionError } = await supabaseClient
     .from("transactions")
     .select("*")
     .order("created_at", { ascending: false });
+
   if (transactionError) throw transactionError;
+
   for (const product of products || []) {
     data.stock[product.product_key] = Number(product.initial_stock) || 0;
+
     data.cost[product.product_key] =
       product.unit_cost == null ? null : Number(product.unit_cost);
   }
-  data.transactions = (transactions || []).map((row) => ({
-    id: row.id,
-    date: row.created_at,
-    product: row.product_key,
-    qty: Number(row.qty),
-    total: Number(row.total),
-    payment: row.payment,
-    paid: Number(row.paid),
-    customer: "",
-    phone: "",
-  }));
+
+  data.transactions = (transactions || []).map((row) => {
+    // Mendukung transaksi lama maupun transaksi dua varian.
+    const qtyThai =
+      row.qty_thai != null
+        ? Number(row.qty_thai)
+        : row.product_key === "thai"
+          ? Number(row.qty)
+          : 0;
+
+    const qtyMatcha =
+      row.qty_matcha != null
+        ? Number(row.qty_matcha)
+        : row.product_key === "matcha"
+          ? Number(row.qty)
+          : 0;
+
+    return {
+      id: row.id,
+      date: row.created_at,
+      qtyThai,
+      qtyMatcha,
+      qty: qtyThai + qtyMatcha,
+      total: Number(row.total),
+      payment: row.payment,
+      paid: Number(row.paid),
+      customer: "",
+      phone: "",
+    };
+  });
 }
+
 async function save() {
   await loadData();
   renderAll();
@@ -60,21 +135,30 @@ async function enterApp() {
   }
 }
 
+// =====================================================
+// LOGIN DAN LOGOUT
+// =====================================================
+
 document
   .getElementById("login-form")
   .addEventListener("submit", async (event) => {
     event.preventDefault();
+
     const button = document.getElementById("login-submit");
     const errorBox = document.getElementById("login-error");
+
     button.disabled = true;
     button.textContent = "Memeriksa akun...";
     errorBox.textContent = "";
+
     const email = document.getElementById("login-email").value.trim();
     const password = document.getElementById("login-password").value;
+
     const { error } = await supabaseClient.auth.signInWithPassword({
       email,
       password,
     });
+
     if (error) {
       errorBox.textContent =
         "Email atau password tidak sesuai. Periksa kembali lalu coba lagi.";
@@ -82,8 +166,10 @@ document
       button.textContent = "Masuk ke Dashboard";
       return;
     }
+
     button.textContent = "Memuat data...";
     await enterApp();
+
     button.disabled = false;
     button.textContent = "Masuk ke Dashboard";
   });
@@ -97,8 +183,16 @@ document.getElementById("logout-button").addEventListener("click", async () => {
 
 (async function checkExistingSession() {
   const { data: sessionData, error } = await supabaseClient.auth.getSession();
-  if (!error && sessionData.session) await enterApp();
+
+  if (!error && sessionData.session) {
+    await enterApp();
+  }
 })();
+
+// =====================================================
+// FUNGSI BANTU
+// =====================================================
+
 function money(n) {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -106,36 +200,47 @@ function money(n) {
     maximumFractionDigits: 0,
   }).format(n || 0);
 }
+
 function esc(s) {
   return String(s ?? "").replace(
     /[&<>"']/g,
     (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ],
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[c],
   );
 }
+
 function sold(key) {
   return data.transactions.reduce(
-    (a, t) => a + (t.product === key ? t.qty : 0),
+    (total, t) => total + (key === "thai" ? t.qtyThai : t.qtyMatcha),
     0,
   );
 }
+
 function revenue() {
   return data.transactions.reduce((a, t) => a + t.total, 0);
 }
+
 function costTotal() {
   return ["thai", "matcha"].reduce(
     (a, k) => a + sold(k) * (Number(data.cost[k]) || 0),
     0,
   );
 }
+
 function profitKnown() {
   return data.cost.thai !== null && data.cost.matcha !== null;
 }
+
 function profit() {
   return revenue() - costTotal();
 }
+
 function fmtDate(d) {
   return new Date(d).toLocaleString("id-ID", {
     day: "2-digit",
@@ -145,267 +250,446 @@ function fmtDate(d) {
     minute: "2-digit",
   });
 }
+
 function remaining(k) {
   return Math.max(0, Number(data.stock[k] || 0) - sold(k));
 }
+
+function productSummary(t) {
+  const products = [];
+
+  if (t.qtyThai > 0) {
+    products.push(`Thai Tea (${t.qtyThai} cup)`);
+  }
+
+  if (t.qtyMatcha > 0) {
+    products.push(`Matcha (${t.qtyMatcha} cup)`);
+  }
+
+  return products.join(" + ");
+}
+
 function toast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
   el.classList.add("show");
   setTimeout(() => el.classList.remove("show"), 2400);
 }
+
+// =====================================================
+// DASHBOARD
+// =====================================================
+
 function renderAll() {
   renderDashboard();
   renderTransactions();
   renderStock();
   renderReports();
 }
+
 function renderDashboard() {
-  const total = sold("thai") + sold("matcha"),
-    pct = Math.min(100, (total / 75) * 100);
+  const total = sold("thai") + sold("matcha");
+  const pct = Math.min(100, (total / 75) * 100);
+
   document.getElementById("stat-revenue").textContent = money(revenue());
   document.getElementById("stat-count").textContent = data.transactions.length;
   document.getElementById("stat-sold").innerHTML = `${total} <i>cup</i>`;
+
   document.getElementById("stat-profit").textContent = profitKnown()
     ? money(profit())
     : "—";
-  document.getElementById("profit-note").textContent =
-    data.cost.thai == null || data.cost.matcha == null
-      ? "Lengkapi modal per cup di menu Laporan"
-      : "Omzet dikurangi modal produksi";
+
+  document.getElementById("profit-note").textContent = !profitKnown()
+    ? "Lengkapi modal per cup di menu Laporan"
+    : "Omzet dikurangi modal produksi";
+
   document.getElementById("thai-count").textContent =
     `${sold("thai")} / ${data.stock.thai}`;
+
   document.getElementById("matcha-count").textContent =
     `${sold("matcha")} / ${data.stock.matcha}`;
+
   document.getElementById("thai-progress").style.width =
     Math.min(100, (sold("thai") / Math.max(1, data.stock.thai)) * 100) + "%";
+
   document.getElementById("matcha-progress").style.width =
     Math.min(100, (sold("matcha") / Math.max(1, data.stock.matcha)) * 100) +
     "%";
+
   document.getElementById("target-percent").textContent = Math.round(pct) + "%";
+
   document.getElementById("total-progress").style.width = pct + "%";
+
   const recent = [...data.transactions].reverse().slice(0, 5);
+
   document.getElementById("recent-body").innerHTML = recent
     .map(rowHTML)
     .join("");
+
   document.getElementById("recent-empty").style.display = recent.length
     ? "none"
     : "block";
 }
+
+// =====================================================
+// TABEL TRANSAKSI
+// =====================================================
+
 function rowHTML(t) {
-  return `<tr><td class="id-cell">${esc(t.id)}</td><td>${fmtDate(t.date)}</td><td class="product-cell">${t.product === "thai" ? "Thai Tea Cream Cheese" : "Matcha Cream Cheese"}</td><td>${t.qty} cup</td><td><b>${money(t.total)}</b></td><td><span class="payment-pill">${esc(t.payment)}</span></td><td><button class="action-btn" data-receipt="${t.id}">Struk</button><button class="action-btn delete" data-delete="${t.id}">Hapus</button></td></tr>`;
+  return `
+    <tr>
+      <td class="id-cell">${esc(t.id)}</td>
+      <td>${fmtDate(t.date)}</td>
+      <td class="product-cell">${esc(productSummary(t))}</td>
+      <td>${t.qty} cup</td>
+      <td><b>${money(t.total)}</b></td>
+      <td><span class="payment-pill">${esc(t.payment)}</span></td>
+      <td>
+        <button class="action-btn" data-receipt="${esc(t.id)}">Struk</button>
+        <button class="action-btn delete" data-delete="${esc(t.id)}">Hapus</button>
+      </td>
+    </tr>
+  `;
 }
+
 function renderTransactions() {
-  const q = document.getElementById("search-transactions").value.toLowerCase(),
-    p = document.getElementById("payment-filter").value;
+  const q = document.getElementById("search-transactions").value.toLowerCase();
+
+  const p = document.getElementById("payment-filter").value;
+
   const rows = [...data.transactions]
     .reverse()
     .filter(
       (t) =>
         (!p || t.payment === p) &&
-        `${t.id} ${t.product} ${t.customer || ""}`.toLowerCase().includes(q),
+        `${t.id} ${productSummary(t)} ${t.customer || ""}`
+          .toLowerCase()
+          .includes(q),
     );
+
   document.getElementById("transactions-body").innerHTML = rows
     .map(rowHTML)
     .join("");
+
   document.getElementById("transactions-empty").style.display = rows.length
     ? "none"
     : "block";
 }
+
+// =====================================================
+// STOK PRODUK
+// =====================================================
+
 function renderStock() {
   for (const k of ["thai", "matcha"]) {
-    const s = sold(k),
-      r = remaining(k),
-      initial = Number(data.stock[k] || 0);
+    const s = sold(k);
+    const r = remaining(k);
+    const initial = Number(data.stock[k] || 0);
+
     document.getElementById(k + "-initial").textContent = initial;
     document.getElementById(k + "-sold").textContent = s;
     document.getElementById(k + "-remaining").textContent = r;
+
     document.getElementById(k + "-stock-progress").style.width =
       Math.min(100, (s / Math.max(1, initial)) * 100) + "%";
+
     document.getElementById(k + "-status").textContent =
       r === 0 ? "Stok habis" : r <= 5 ? "Stok hampir habis" : "Stok tersedia";
   }
 }
+
+// =====================================================
+// LAPORAN
+// =====================================================
+
 function renderReports() {
   document.getElementById("report-revenue").textContent = money(revenue());
   document.getElementById("report-cost").textContent = money(costTotal());
+
   document.getElementById("report-profit").textContent = profitKnown()
     ? money(profit())
     : "Belum dihitung";
+
   document.getElementById("thai-cost").value = data.cost.thai ?? "";
+
   document.getElementById("matcha-cost").value = data.cost.matcha ?? "";
+
   document.getElementById("report-body").innerHTML = ["thai", "matcha"]
     .map((k) => {
-      let q = sold(k),
-        om = q * PRICE,
-        mo = q * (Number(data.cost[k]) || 0);
-      return `<tr><td class="product-cell">${k === "thai" ? "Thai Tea Cream Cheese" : "Matcha Cream Cheese"}</td><td>${q} cup</td><td>${money(om)}</td><td>${data.cost[k] == null ? "Belum diisi" : money(mo)}</td><td>${data.cost[k] == null ? "—" : money(om - mo)}</td></tr>`;
+      const q = sold(k);
+      const om = q * PRICE;
+      const mo = q * (Number(data.cost[k]) || 0);
+
+      return `
+          <tr>
+            <td class="product-cell">
+              ${k === "thai" ? "Thai Tea Cream Cheese" : "Matcha Cream Cheese"}
+            </td>
+            <td>${q} cup</td>
+            <td>${money(om)}</td>
+            <td>${data.cost[k] == null ? "Belum diisi" : money(mo)}</td>
+            <td>${data.cost[k] == null ? "—" : money(om - mo)}</td>
+          </tr>
+        `;
     })
     .join("");
 }
+
+// =====================================================
+// NAVIGASI HALAMAN
+// =====================================================
+
 function showPage(name) {
   document
     .querySelectorAll(".page")
     .forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
+
   document
     .querySelectorAll(".nav-link")
     .forEach((b) => b.classList.toggle("active", b.dataset.page === name));
+
   const titles = {
     dashboard: ["Dashboard Penjualan", "OVERVIEW"],
     transactions: ["Riwayat Transaksi", "TRANSACTIONS"],
     stock: ["Stok Produk", "INVENTORY"],
     reports: ["Laporan Penjualan", "REPORTS"],
   };
+
   document.getElementById("page-title").textContent = titles[name][0];
   document.getElementById("crumb").textContent = titles[name][1];
 }
+
 function openModal(id) {
   document.getElementById(id).classList.add("show");
 }
+
 function closeModal(id) {
   document.getElementById(id).classList.remove("show");
 }
+
+// =====================================================
+// FORM TRANSAKSI DUA VARIAN
+// =====================================================
+
 function updateTotal() {
-  const qty = Math.max(
-    1,
-    Number(document.getElementById("quantity").value) || 1,
+  const qtyThai = Math.max(
+    0,
+    Number(document.getElementById("qty-thai").value) || 0,
   );
-  const total = qty * PRICE;
+
+  const qtyMatcha = Math.max(
+    0,
+    Number(document.getElementById("qty-matcha").value) || 0,
+  );
+
+  const total = (qtyThai + qtyMatcha) * PRICE;
+
   document.getElementById("order-total").textContent = money(total);
+
   const paid = Number(document.getElementById("amount-paid").value) || 0;
+
   document.getElementById("change-due").textContent = money(
     Math.max(0, paid - total),
   );
 }
+
 function newTransaction(product) {
   document.getElementById("transaction-form").reset();
-  if (product) document.getElementById("product-select").value = product;
-  document.getElementById("quantity").value = 1;
+
+  document.getElementById("qty-thai").value = product === "thai" ? 1 : 0;
+
+  document.getElementById("qty-matcha").value = product === "matcha" ? 1 : 0;
+
   document.getElementById("form-error").textContent = "";
+
   updateTotal();
   openModal("transaction-modal");
 }
+
 document
   .querySelectorAll(".nav-link")
   .forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
+
 document.getElementById("quick-add").onclick = () => newTransaction();
+
 document.getElementById("add-transaction").onclick = () => newTransaction();
-document
-  .querySelectorAll("[data-quick]")
-  .forEach((b) => (b.onclick = () => newTransaction(b.dataset.quick)));
+
+document.querySelectorAll("[data-quick]").forEach((b) => {
+  b.onclick = () => newTransaction(b.dataset.quick);
+});
+
 document.getElementById("all-transactions").onclick = document.getElementById(
   "see-all",
 ).onclick = () => showPage("transactions");
-document
-  .querySelectorAll("[data-close]")
-  .forEach((b) => (b.onclick = () => closeModal(b.dataset.close)));
+
+document.querySelectorAll("[data-close]").forEach((b) => {
+  b.onclick = () => closeModal(b.dataset.close);
+});
+
 document.querySelectorAll(".modal-backdrop").forEach((b) =>
   b.addEventListener("click", (e) => {
     if (e.target === b) b.classList.remove("show");
   }),
 );
-document.getElementById("quantity").addEventListener("input", updateTotal);
+
 document.getElementById("amount-paid").addEventListener("input", updateTotal);
+
+// Simpan transaksi.
 document
   .getElementById("transaction-form")
   .addEventListener("submit", async (e) => {
     e.preventDefault();
-    const product = document.getElementById("product-select").value;
-    const qty = Number(document.getElementById("quantity").value);
+
+    const qtyThai = Number(document.getElementById("qty-thai").value);
+
+    const qtyMatcha = Number(document.getElementById("qty-matcha").value);
+
+    const qty = qtyThai + qtyMatcha;
+
     const paid = Number(document.getElementById("amount-paid").value) || 0;
+
     const total = qty * PRICE;
     const err = document.getElementById("form-error");
-    if (!Number.isInteger(qty) || qty < 1) {
-      err.textContent = "Jumlah cup harus berupa bilangan bulat minimal 1.";
+
+    if (
+      !Number.isInteger(qtyThai) ||
+      !Number.isInteger(qtyMatcha) ||
+      qtyThai < 0 ||
+      qtyMatcha < 0
+    ) {
+      err.textContent =
+        "Jumlah masing-masing produk harus berupa bilangan bulat 0 atau lebih.";
       return;
     }
-    if (qty > remaining(product)) {
-      err.textContent = `Stok tidak cukup. Sisa stok ${remaining(product)} cup.`;
+
+    if (qty < 1) {
+      err.textContent =
+        "Masukkan jumlah minimal satu cup dari salah satu varian.";
       return;
     }
+
+    if (qtyThai > remaining("thai")) {
+      err.textContent = `Stok Thai Tea tidak cukup. Sisa stok ${remaining("thai")} cup.`;
+      return;
+    }
+
+    if (qtyMatcha > remaining("matcha")) {
+      err.textContent = `Stok Matcha tidak cukup. Sisa stok ${remaining("matcha")} cup.`;
+      return;
+    }
+
     if (paid > 0 && paid < total) {
       err.textContent = "Uang diterima kurang dari total pembayaran.";
       return;
     }
+
     const t = {
       id: "CC-" + Date.now().toString().slice(-8),
       date: new Date().toISOString(),
       customer: document.getElementById("customer-name").value.trim(),
       phone: document.getElementById("customer-phone").value.trim(),
-      product,
+      qtyThai,
+      qtyMatcha,
       qty,
       total,
       payment: document.getElementById("payment").value,
       paid: paid || total,
     };
+
     const { error } = await supabaseClient.from("transactions").insert({
       id: t.id,
-      product_key: product,
+      product_key: qtyThai > 0 ? "thai" : "matcha",
       qty,
+      qty_thai: qtyThai,
+      qty_matcha: qtyMatcha,
       unit_price: PRICE,
       total,
       payment: t.payment,
       paid: t.paid,
     });
+
     if (error) {
       console.error(error);
       err.textContent =
         "Transaksi gagal disimpan. Periksa koneksi internet lalu coba lagi.";
       return;
     }
+
     await save();
+
     closeModal("transaction-modal");
     toast("Transaksi berhasil disimpan ke database.");
     showReceipt(t);
   });
+
+// =====================================================
+// PENCARIAN DAN FILTER
+// =====================================================
+
 document
   .getElementById("search-transactions")
   .addEventListener("input", renderTransactions);
+
 document
   .getElementById("payment-filter")
   .addEventListener("change", renderTransactions);
+
+// =====================================================
+// HAPUS TRANSAKSI DAN CETAK STRUK
+// =====================================================
+
 document.addEventListener("click", async (e) => {
   const del = e.target.closest("[data-delete]");
   const rec = e.target.closest("[data-receipt]");
+
   if (del) {
     const t = data.transactions.find((x) => x.id === del.dataset.delete);
+
     if (t && confirm("Hapus transaksi " + t.id + "? Stok akan dikembalikan.")) {
       const { error } = await supabaseClient
         .from("transactions")
         .delete()
         .eq("id", t.id);
+
       if (error) {
         toast("Transaksi gagal dihapus.");
         return;
       }
+
       await save();
       toast("Transaksi dihapus.");
     }
   }
+
   if (rec) {
     const t = data.transactions.find((x) => x.id === rec.dataset.receipt);
+
     if (t) showReceipt(t);
   }
 });
-let activeReceipt = null,
-  activeReceiptBlob = null;
+
+// =====================================================
+// DESAIN STRUK
+// =====================================================
+
 function receiptSvg(t) {
-  const product =
-    t.product === "thai" ? "Thai Tea Cream Cheese" : "Matcha Cream Cheese";
-  const date = fmtDate(t.date),
-    change = Math.max(0, t.paid - t.total);
+  const date = fmtDate(t.date);
+  const change = Math.max(0, t.paid - t.total);
+
   const lines = [
     ["ID Transaksi", t.id],
     ["Tanggal", date],
     ["Pelanggan", t.customer || "-"],
-    ["Produk", product],
-    ["Jumlah", `${t.qty} cup`],
+    ["Thai Tea", `${t.qtyThai} cup`],
+    ["Matcha", `${t.qtyMatcha} cup`],
+    ["Total jumlah", `${t.qty} cup`],
     ["Harga satuan", money(PRICE)],
     ["Total", money(t.total)],
     ["Pembayaran", t.payment],
     ["Dibayar", money(t.paid)],
     ["Kembalian", money(change)],
   ];
+
   const escXml = (v) =>
     String(v ?? "")
       .replace(/&/g, "&amp;")
@@ -413,77 +697,169 @@ function receiptSvg(t) {
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&apos;");
-  let y = 350;
+
+  const y = 350;
+
   const rows = lines
     .map(([a, b], i) => {
-      const yy = y + i * 72;
-      return `<text x="70" y="${yy}" class="label">${escXml(a)}</text><text x="730" y="${yy}" class="value" text-anchor="end">${escXml(b)}</text>`;
+      const yy = y + i * 68;
+
+      return `
+        <text x="70" y="${yy}" class="label">${escXml(a)}</text>
+        <text x="730" y="${yy}" class="value" text-anchor="end">${escXml(b)}</text>
+      `;
     })
     .join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1160" viewBox="0 0 800 1160"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fbf8ff"/><stop offset="1" stop-color="#f2edff"/></linearGradient></defs><rect width="800" height="1160" rx="34" fill="url(#bg)"/><rect x="28" y="28" width="744" height="1104" rx="28" fill="#fff" stroke="#e9e0f5" stroke-width="3"/><circle cx="400" cy="125" r="52" fill="#eee7fb"/><text x="400" y="145" text-anchor="middle" font-size="58" fill="#8870c7">☁</text><text x="400" y="225" text-anchor="middle" font-family="Arial" font-size="42" font-weight="700" fill="#332b45">CLOUDY CHEESE</text><text x="400" y="270" text-anchor="middle" font-family="Arial" font-size="22" fill="#8870c7">Creamy Clouds in Every Sip</text><text x="400" y="310" text-anchor="middle" font-family="Arial" font-size="18" fill="#777">Campus Bazaar · 5 Desember 2026</text><path d="M70 325 H730" stroke="#ddd3eb" stroke-width="2" stroke-dasharray="8 8"/>${rows}<path d="M70 1060 H730" stroke="#ddd3eb" stroke-width="2" stroke-dasharray="8 8"/><text x="400" y="1100" text-anchor="middle" font-family="Arial" font-size="23" font-weight="700" fill="#8870c7">Terima kasih telah membeli!</text><text x="400" y="1130" text-anchor="middle" font-family="Arial" font-size="17" fill="#777">Semoga harimu se-creamy Cloudy Cheese ☁</text><style>.label{font:20px Arial;fill:#777}.value{font:bold 20px Arial;fill:#302941}</style></svg>`;
+
+  return `
+    <svg xmlns="http://www.w3.org/2000/svg"
+      width="800" height="1250" viewBox="0 0 800 1250">
+
+      <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+          <stop stop-color="#fbf8ff"/>
+          <stop offset="1" stop-color="#f2edff"/>
+        </linearGradient>
+      </defs>
+
+      <rect width="800" height="1250" rx="34" fill="url(#bg)"/>
+      <rect x="28" y="28" width="744" height="1194" rx="28"
+        fill="#fff" stroke="#e9e0f5" stroke-width="3"/>
+
+      <circle cx="400" cy="125" r="52" fill="#eee7fb"/>
+      <text x="400" y="145" text-anchor="middle"
+        font-size="58" fill="#8870c7">☁</text>
+
+      <text x="400" y="225" text-anchor="middle"
+        font-family="Arial" font-size="42" font-weight="700"
+        fill="#332b45">CLOUDY CHEESE</text>
+
+      <text x="400" y="270" text-anchor="middle"
+        font-family="Arial" font-size="22"
+        fill="#8870c7">Creamy Clouds in Every Sip</text>
+
+      <text x="400" y="310" text-anchor="middle"
+        font-family="Arial" font-size="18" fill="#777">
+        Campus Bazaar · 2 Desember 2026
+      </text>
+
+      <path d="M70 325 H730" stroke="#ddd3eb"
+        stroke-width="2" stroke-dasharray="8 8"/>
+
+      ${rows}
+
+      <path d="M70 1110 H730" stroke="#ddd3eb"
+        stroke-width="2" stroke-dasharray="8 8"/>
+
+      <text x="400" y="1160" text-anchor="middle"
+        font-family="Arial" font-size="23" font-weight="700"
+        fill="#8870c7">Terima kasih telah membeli!</text>
+
+      <text x="400" y="1190" text-anchor="middle"
+        font-family="Arial" font-size="17" fill="#777">
+        Semoga harimu se-creamy Cloudy Cheese ☁
+      </text>
+
+      <style>
+        .label { font:20px Arial; fill:#777 }
+        .value { font:bold 20px Arial; fill:#302941 }
+      </style>
+    </svg>
+  `;
 }
+
 function makeReceiptBlob(t) {
   return new Promise((resolve, reject) => {
-    const svg = receiptSvg(t),
-      url = URL.createObjectURL(
-        new Blob([svg], { type: "image/svg+xml;charset=utf-8" }),
-      ),
-      img = new Image();
+    const svg = receiptSvg(t);
+
+    const url = URL.createObjectURL(
+      new Blob([svg], {
+        type: "image/svg+xml;charset=utf-8",
+      }),
+    );
+
+    const img = new Image();
+
     img.onload = () => {
       const canvas = document.createElement("canvas");
+
       canvas.width = 800;
-      canvas.height = 1160;
+      canvas.height = 1250;
+
       const ctx = canvas.getContext("2d");
       ctx.drawImage(img, 0, 0);
+
       URL.revokeObjectURL(url);
+
       canvas.toBlob(
         (b) => (b ? resolve(b) : reject(new Error("Gagal membuat gambar"))),
         "image/png",
       );
     };
+
     img.onerror = () => {
       URL.revokeObjectURL(url);
       reject(new Error("Gagal memuat desain struk"));
     };
+
     img.src = url;
   });
 }
+
 async function showReceipt(t) {
   activeReceipt = t;
+
   document.getElementById("receipt-preview").src = "";
+
   document.getElementById("receipt-hint").textContent =
     "Menyiapkan gambar struk...";
+
   openModal("receipt-modal");
+
   try {
     activeReceiptBlob = await makeReceiptBlob(t);
+
     const url = URL.createObjectURL(activeReceiptBlob);
+
     document.getElementById("receipt-preview").src = url;
+
     document.getElementById("receipt-hint").textContent =
       "Simpan gambar, atau bagikan melalui menu berbagi perangkat dan pilih WhatsApp.";
   } catch (err) {
+    console.error(err);
+
     document.getElementById("receipt-hint").textContent =
       "Gambar struk gagal dibuat. Coba muat ulang halaman.";
+
     toast("Gagal membuat gambar struk.");
   }
 }
+
 function downloadReceipt() {
   if (!activeReceiptBlob || !activeReceipt) return;
-  const url = URL.createObjectURL(activeReceiptBlob),
-    a = document.createElement("a");
+
+  const url = URL.createObjectURL(activeReceiptBlob);
+  const a = document.createElement("a");
+
   a.href = url;
   a.download = `Struk_${activeReceipt.id}.png`;
   a.click();
+
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
 document.getElementById("download-receipt").onclick = downloadReceipt;
+
 document.getElementById("share-receipt").onclick = async () => {
   if (!activeReceiptBlob || !activeReceipt) {
     toast("Gambar struk belum siap.");
     return;
   }
+
   const file = new File([activeReceiptBlob], `Struk_${activeReceipt.id}.png`, {
     type: "image/png",
   });
+
   if (
     navigator.canShare &&
     navigator.canShare({ files: [file] }) &&
@@ -496,36 +872,39 @@ document.getElementById("share-receipt").onclick = async () => {
         text: `Struk transaksi ${activeReceipt.id} - Cloudy Cheese`,
       });
     } catch (e) {
-      if (e.name !== "AbortError") toast("Tidak dapat membuka menu berbagi.");
+      if (e.name !== "AbortError") {
+        toast("Tidak dapat membuka menu berbagi.");
+      }
     }
   } else {
     downloadReceipt();
-    const phone = (activeReceipt.phone || "")
-      .replace(/\D/g, "")
-      .replace(/^0/, "62");
-    if (phone) {
-      window.open(
-        `https://wa.me/${phone}?text=${encodeURIComponent("Halo, berikut struk pembelian Cloudy Cheese. Silakan lampirkan gambar Struk_" + activeReceipt.id + ".png yang baru diunduh.")}`,
-        "_blank",
-      );
-    } else {
-      window.open("https://web.whatsapp.com/", "_blank");
-    }
+
     document.getElementById("receipt-hint").textContent =
-      "Gambar sudah diunduh. Di WhatsApp, buka chat pembeli lalu lampirkan file PNG tersebut.";
+      "Gambar struk sudah diunduh. Buka WhatsApp dan lampirkan gambar tersebut secara manual.";
   }
 };
+
+// =====================================================
+// EDIT STOK
+// =====================================================
+
 document.getElementById("edit-stock").onclick = () => {
   document.getElementById("stock-thai").value = data.stock.thai;
   document.getElementById("stock-matcha").value = data.stock.matcha;
   document.getElementById("stock-error").textContent = "";
+
   openModal("stock-modal");
 };
+
 document.getElementById("stock-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+
   const a = Number(document.getElementById("stock-thai").value);
+
   const b = Number(document.getElementById("stock-matcha").value);
+
   const err = document.getElementById("stock-error");
+
   if (
     !Number.isInteger(a) ||
     !Number.isInteger(b) ||
@@ -536,89 +915,124 @@ document.getElementById("stock-form").addEventListener("submit", async (e) => {
       "Stok awal tidak boleh lebih kecil dari jumlah yang sudah terjual.";
     return;
   }
+
   const results = await Promise.all([
     supabaseClient
       .from("products")
       .update({ initial_stock: a })
       .eq("product_key", "thai"),
+
     supabaseClient
       .from("products")
       .update({ initial_stock: b })
       .eq("product_key", "matcha"),
   ]);
+
   const failed = results.find((result) => result.error);
+
   if (failed) {
+    console.error(failed.error);
     err.textContent = "Stok gagal diperbarui. Coba lagi.";
     return;
   }
+
   await save();
   closeModal("stock-modal");
   toast("Stok awal diperbarui.");
 });
+
+// =====================================================
+// SIMPAN MODAL PRODUK
+// =====================================================
+
 document.getElementById("save-cost").onclick = async () => {
   const a = document.getElementById("thai-cost").value;
   const b = document.getElementById("matcha-cost").value;
+
   if (a === "" || b === "" || Number(a) < 0 || Number(b) < 0) {
     toast("Isi modal kedua produk dengan angka 0 atau lebih.");
     return;
   }
+
   const results = await Promise.all([
     supabaseClient
       .from("products")
       .update({ unit_cost: Number(a) })
       .eq("product_key", "thai"),
+
     supabaseClient
       .from("products")
       .update({ unit_cost: Number(b) })
       .eq("product_key", "matcha"),
   ]);
+
   const failed = results.find((result) => result.error);
+
   if (failed) {
+    console.error(failed.error);
     toast("Modal produk gagal disimpan.");
     return;
   }
+
   await save();
   toast("Modal produk berhasil disimpan.");
 };
+
+// =====================================================
+// EKSPOR CSV
+// =====================================================
+
 function csvDownload(filename, rows) {
   const csv = rows
     .map((r) =>
       r.map((v) => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(";"),
     )
     .join("\n");
-  const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
+
+  const blob = new Blob(["\ufeff" + csv], {
+    type: "text/csv;charset=utf-8;",
+  });
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
+
   a.href = url;
   a.download = filename;
   a.click();
+
   URL.revokeObjectURL(url);
 }
+
 document.getElementById("export-transactions").onclick = () => {
   const rows = [
     [
       "ID",
       "Tanggal",
       "Pelanggan",
-      "Produk",
-      "Jumlah Cup",
+      "Jumlah Thai Tea",
+      "Jumlah Matcha",
+      "Total Cup",
       "Harga Satuan",
       "Total",
       "Metode Pembayaran",
     ],
+
     ...data.transactions.map((t) => [
       t.id,
       fmtDate(t.date),
       t.customer,
-      t.product === "thai" ? "Thai Tea Cream Cheese" : "Matcha Cream Cheese",
+      t.qtyThai,
+      t.qtyMatcha,
       t.qty,
       PRICE,
       t.total,
       t.payment,
     ]),
   ];
+
   csvDownload("CloudyCheese_Riwayat_Transaksi.csv", rows);
 };
+
 document.getElementById("export-report").onclick = () => {
   const rows = [
     ["Laporan Cloudy Cheese"],
@@ -627,6 +1041,7 @@ document.getElementById("export-report").onclick = () => {
     ["Estimasi keuntungan", profitKnown() ? profit() : "Modal belum lengkap"],
     [],
     ["Produk", "Terjual", "Omzet", "Modal", "Estimasi laba"],
+
     ...["thai", "matcha"].map((k) => [
       k === "thai" ? "Thai Tea Cream Cheese" : "Matcha Cream Cheese",
       sold(k),
@@ -635,9 +1050,16 @@ document.getElementById("export-report").onclick = () => {
       sold(k) * (PRICE - (Number(data.cost[k]) || 0)),
     ]),
   ];
+
   csvDownload("CloudyCheese_Laporan_Penjualan.csv", rows);
 };
+
 document.getElementById("print-report").onclick = () => window.print();
+
+// =====================================================
+// RESET RIWAYAT TRANSAKSI
+// =====================================================
+
 document.getElementById("reset-data").onclick = async () => {
   if (
     confirm(
@@ -648,15 +1070,28 @@ document.getElementById("reset-data").onclick = async () => {
       .from("transactions")
       .delete()
       .neq("id", "");
+
     if (error) {
+      console.error(error);
       toast("Data transaksi gagal direset.");
       return;
     }
+
     await save();
     toast("Riwayat transaksi telah direset.");
   }
 };
+
+// =====================================================
+// TANGGAL DASHBOARD
+// =====================================================
+
 document.getElementById("today").textContent = new Date().toLocaleDateString(
   "id-ID",
-  { weekday: "short", day: "numeric", month: "short", year: "numeric" },
+  {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  },
 );
