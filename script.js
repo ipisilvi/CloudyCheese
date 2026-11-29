@@ -1,0 +1,122 @@
+const PRICE=10000;
+const defaults={stock:{thai:38,matcha:37},cost:{thai:null,matcha:null},transactions:[]};
+let data=load();
+function load(){try{return {...defaults,...JSON.parse(localStorage.getItem('cloudyCheeseData')||'{}')};}catch{return structuredClone(defaults)}}
+function save(){localStorage.setItem('cloudyCheeseData',JSON.stringify(data));renderAll()}
+function money(n){return new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n||0)}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function sold(key){return data.transactions.reduce((a,t)=>a+(t.product===key?t.qty:0),0)}
+function revenue(){return data.transactions.reduce((a,t)=>a+t.total,0)}
+function costTotal(){return ['thai','matcha'].reduce((a,k)=>a+sold(k)*(Number(data.cost[k])||0),0)}
+function profitKnown(){return data.cost.thai!==null&&data.cost.matcha!==null}
+function profit(){return revenue()-costTotal()}
+function fmtDate(d){return new Date(d).toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}
+function remaining(k){return Math.max(0,Number(data.stock[k]||0)-sold(k))}
+function toast(msg){const el=document.getElementById('toast');el.textContent=msg;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2400)}
+function renderAll(){renderDashboard();renderTransactions();renderStock();renderReports()}
+function renderDashboard(){
+ const total=sold('thai')+sold('matcha'), pct=Math.min(100,total/75*100);
+ document.getElementById('stat-revenue').textContent=money(revenue());
+ document.getElementById('stat-count').textContent=data.transactions.length;
+ document.getElementById('stat-sold').innerHTML=`${total} <i>cup</i>`;
+ document.getElementById('stat-profit').textContent=profitKnown()?money(profit()):'—';
+ document.getElementById('profit-note').textContent=(data.cost.thai==null||data.cost.matcha==null)?'Lengkapi modal per cup di menu Laporan':'Omzet dikurangi modal produksi';
+ document.getElementById('thai-count').textContent=`${sold('thai')} / ${data.stock.thai}`;
+ document.getElementById('matcha-count').textContent=`${sold('matcha')} / ${data.stock.matcha}`;
+ document.getElementById('thai-progress').style.width=Math.min(100,sold('thai')/Math.max(1,data.stock.thai)*100)+'%';
+ document.getElementById('matcha-progress').style.width=Math.min(100,sold('matcha')/Math.max(1,data.stock.matcha)*100)+'%';
+ document.getElementById('target-percent').textContent=Math.round(pct)+'%';
+ document.getElementById('total-progress').style.width=pct+'%';
+ const recent=[...data.transactions].reverse().slice(0,5);
+ document.getElementById('recent-body').innerHTML=recent.map(rowHTML).join('');
+ document.getElementById('recent-empty').style.display=recent.length?'none':'block';
+}
+function rowHTML(t){return `<tr><td class="id-cell">${esc(t.id)}</td><td>${fmtDate(t.date)}</td><td class="product-cell">${t.product==='thai'?'Thai Tea Cream Cheese':'Matcha Cream Cheese'}</td><td>${t.qty} cup</td><td><b>${money(t.total)}</b></td><td><span class="payment-pill">${esc(t.payment)}</span></td><td><button class="action-btn" data-receipt="${t.id}">Struk</button><button class="action-btn delete" data-delete="${t.id}">Hapus</button></td></tr>`}
+function renderTransactions(){
+ const q=document.getElementById('search-transactions').value.toLowerCase(),p=document.getElementById('payment-filter').value;
+ const rows=[...data.transactions].reverse().filter(t=>(!p||t.payment===p)&&(`${t.id} ${t.product} ${t.customer||''}`).toLowerCase().includes(q));
+ document.getElementById('transactions-body').innerHTML=rows.map(rowHTML).join('');
+ document.getElementById('transactions-empty').style.display=rows.length?'none':'block';
+}
+function renderStock(){
+ for(const k of ['thai','matcha']){
+  const s=sold(k),r=remaining(k),initial=Number(data.stock[k]||0);
+  document.getElementById(k+'-initial').textContent=initial;document.getElementById(k+'-sold').textContent=s;document.getElementById(k+'-remaining').textContent=r;
+  document.getElementById(k+'-stock-progress').style.width=Math.min(100,s/Math.max(1,initial)*100)+'%';
+  document.getElementById(k+'-status').textContent=r===0?'Stok habis':r<=5?'Stok hampir habis':'Stok tersedia';
+ }
+}
+function renderReports(){
+ document.getElementById('report-revenue').textContent=money(revenue());document.getElementById('report-cost').textContent=money(costTotal());document.getElementById('report-profit').textContent=profitKnown()?money(profit()):'Belum dihitung';
+ document.getElementById('thai-cost').value=data.cost.thai??'';document.getElementById('matcha-cost').value=data.cost.matcha??'';
+ document.getElementById('report-body').innerHTML=['thai','matcha'].map(k=>{let q=sold(k),om=q*PRICE,mo=q*(Number(data.cost[k])||0);return `<tr><td class="product-cell">${k==='thai'?'Thai Tea Cream Cheese':'Matcha Cream Cheese'}</td><td>${q} cup</td><td>${money(om)}</td><td>${data.cost[k]==null?'Belum diisi':money(mo)}</td><td>${data.cost[k]==null?'—':money(om-mo)}</td></tr>`}).join('');
+}
+function showPage(name){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));document.querySelectorAll('.nav-link').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const titles={dashboard:['Dashboard Penjualan','OVERVIEW'],transactions:['Riwayat Transaksi','TRANSACTIONS'],stock:['Stok Produk','INVENTORY'],reports:['Laporan Penjualan','REPORTS']};document.getElementById('page-title').textContent=titles[name][0];document.getElementById('crumb').textContent=titles[name][1];}
+function openModal(id){document.getElementById(id).classList.add('show')}
+function closeModal(id){document.getElementById(id).classList.remove('show')}
+function updateTotal(){const qty=Math.max(1,Number(document.getElementById('quantity').value)||1);const total=qty*PRICE;document.getElementById('order-total').textContent=money(total);const paid=Number(document.getElementById('amount-paid').value)||0;document.getElementById('change-due').textContent=money(Math.max(0,paid-total))}
+function newTransaction(product){document.getElementById('transaction-form').reset();if(product)document.getElementById('product-select').value=product;document.getElementById('quantity').value=1;document.getElementById('form-error').textContent='';updateTotal();openModal('transaction-modal')}
+document.querySelectorAll('.nav-link').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
+document.getElementById('quick-add').onclick=()=>newTransaction();
+document.getElementById('add-transaction').onclick=()=>newTransaction();
+document.querySelectorAll('[data-quick]').forEach(b=>b.onclick=()=>newTransaction(b.dataset.quick));
+document.getElementById('all-transactions').onclick=document.getElementById('see-all').onclick=()=>showPage('transactions');
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>closeModal(b.dataset.close));
+document.querySelectorAll('.modal-backdrop').forEach(b=>b.addEventListener('click',e=>{if(e.target===b)b.classList.remove('show')}));
+document.getElementById('quantity').addEventListener('input',updateTotal);document.getElementById('amount-paid').addEventListener('input',updateTotal);
+document.getElementById('transaction-form').addEventListener('submit',e=>{
+ e.preventDefault();const product=document.getElementById('product-select').value,qty=Number(document.getElementById('quantity').value),paid=Number(document.getElementById('amount-paid').value)||0,total=qty*PRICE,err=document.getElementById('form-error');
+ if(!Number.isInteger(qty)||qty<1){err.textContent='Jumlah cup harus berupa bilangan bulat minimal 1.';return}
+ if(qty>remaining(product)){err.textContent=`Stok tidak cukup. Sisa stok ${remaining(product)} cup.`;return}
+ if(paid>0&&paid<total){err.textContent='Uang diterima kurang dari total pembayaran.';return}
+ const t={id:'CC-'+Date.now().toString().slice(-8),date:new Date().toISOString(),customer:document.getElementById('customer-name').value.trim(),phone:document.getElementById('customer-phone').value.trim(),product,qty,total,payment:document.getElementById('payment').value,paid:paid||total};
+ data.transactions.push(t);save();closeModal('transaction-modal');toast('Transaksi berhasil disimpan.');showReceipt(t);
+});
+document.getElementById('search-transactions').addEventListener('input',renderTransactions);document.getElementById('payment-filter').addEventListener('change',renderTransactions);
+document.addEventListener('click',e=>{
+ const del=e.target.closest('[data-delete]'),rec=e.target.closest('[data-receipt]');
+ if(del){const t=data.transactions.find(x=>x.id===del.dataset.delete);if(t&&confirm('Hapus transaksi '+t.id+'? Stok akan dikembalikan.')){data.transactions=data.transactions.filter(x=>x.id!==t.id);save();toast('Transaksi dihapus.')}} 
+ if(rec){const t=data.transactions.find(x=>x.id===rec.dataset.receipt);if(t)showReceipt(t)}
+});
+let activeReceipt=null, activeReceiptBlob=null;
+function receiptSvg(t){
+ const product=t.product==='thai'?'Thai Tea Cream Cheese':'Matcha Cream Cheese';
+ const date=fmtDate(t.date),change=Math.max(0,t.paid-t.total);
+ const lines=[
+  ['ID Transaksi',t.id],['Tanggal',date],['Pelanggan',t.customer||'-'],['Produk',product],['Jumlah',`${t.qty} cup`],['Harga satuan',money(PRICE)],['Total',money(t.total)],['Pembayaran',t.payment],['Dibayar',money(t.paid)],['Kembalian',money(change)]
+ ];
+ const escXml=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+ let y=350;
+ const rows=lines.map(([a,b],i)=>{const yy=y+i*72;return `<text x="70" y="${yy}" class="label">${escXml(a)}</text><text x="730" y="${yy}" class="value" text-anchor="end">${escXml(b)}</text>`}).join('');
+ return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1160" viewBox="0 0 800 1160"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fbf8ff"/><stop offset="1" stop-color="#f2edff"/></linearGradient></defs><rect width="800" height="1160" rx="34" fill="url(#bg)"/><rect x="28" y="28" width="744" height="1104" rx="28" fill="#fff" stroke="#e9e0f5" stroke-width="3"/><circle cx="400" cy="125" r="52" fill="#eee7fb"/><text x="400" y="145" text-anchor="middle" font-size="58" fill="#8870c7">☁</text><text x="400" y="225" text-anchor="middle" font-family="Arial" font-size="42" font-weight="700" fill="#332b45">CLOUDY CHEESE</text><text x="400" y="270" text-anchor="middle" font-family="Arial" font-size="22" fill="#8870c7">Creamy Clouds in Every Sip</text><text x="400" y="310" text-anchor="middle" font-family="Arial" font-size="18" fill="#777">Campus Bazaar · 5 Desember 2026</text><path d="M70 325 H730" stroke="#ddd3eb" stroke-width="2" stroke-dasharray="8 8"/>${rows}<path d="M70 1060 H730" stroke="#ddd3eb" stroke-width="2" stroke-dasharray="8 8"/><text x="400" y="1100" text-anchor="middle" font-family="Arial" font-size="23" font-weight="700" fill="#8870c7">Terima kasih telah membeli!</text><text x="400" y="1130" text-anchor="middle" font-family="Arial" font-size="17" fill="#777">Semoga harimu se-creamy Cloudy Cheese ☁</text><style>.label{font:20px Arial;fill:#777}.value{font:bold 20px Arial;fill:#302941}</style></svg>`;
+}
+function makeReceiptBlob(t){
+ return new Promise((resolve,reject)=>{
+  const svg=receiptSvg(t),url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'})),img=new Image();
+  img.onload=()=>{const canvas=document.createElement('canvas');canvas.width=800;canvas.height=1160;const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);URL.revokeObjectURL(url);canvas.toBlob(b=>b?resolve(b):reject(new Error('Gagal membuat gambar')), 'image/png')};
+  img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Gagal memuat desain struk'))};img.src=url;
+ });
+}
+async function showReceipt(t){
+ activeReceipt=t;document.getElementById('receipt-preview').src='';document.getElementById('receipt-hint').textContent='Menyiapkan gambar struk...';openModal('receipt-modal');
+ try{activeReceiptBlob=await makeReceiptBlob(t);const url=URL.createObjectURL(activeReceiptBlob);document.getElementById('receipt-preview').src=url;document.getElementById('receipt-hint').textContent='Simpan gambar, atau bagikan melalui menu berbagi perangkat dan pilih WhatsApp.'}
+ catch(err){document.getElementById('receipt-hint').textContent='Gambar struk gagal dibuat. Coba muat ulang halaman.';toast('Gagal membuat gambar struk.')}
+}
+function downloadReceipt(){if(!activeReceiptBlob||!activeReceipt)return;const url=URL.createObjectURL(activeReceiptBlob),a=document.createElement('a');a.href=url;a.download=`Struk_${activeReceipt.id}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+document.getElementById('download-receipt').onclick=downloadReceipt;
+document.getElementById('share-receipt').onclick=async()=>{
+ if(!activeReceiptBlob||!activeReceipt){toast('Gambar struk belum siap.');return}
+ const file=new File([activeReceiptBlob],`Struk_${activeReceipt.id}.png`,{type:'image/png'});
+ if(navigator.canShare&&navigator.canShare({files:[file]})&&navigator.share){try{await navigator.share({files:[file],title:'Struk Cloudy Cheese',text:`Struk transaksi ${activeReceipt.id} - Cloudy Cheese`})}catch(e){if(e.name!=='AbortError')toast('Tidak dapat membuka menu berbagi.')}}
+ else{downloadReceipt();const phone=(activeReceipt.phone||'').replace(/\D/g,'').replace(/^0/,'62');if(phone){window.open(`https://wa.me/${phone}?text=${encodeURIComponent('Halo, berikut struk pembelian Cloudy Cheese. Silakan lampirkan gambar Struk_'+activeReceipt.id+'.png yang baru diunduh.')}`,'_blank')}else{window.open('https://web.whatsapp.com/','_blank')}document.getElementById('receipt-hint').textContent='Gambar sudah diunduh. Di WhatsApp, buka chat pembeli lalu lampirkan file PNG tersebut.'}
+};
+document.getElementById('edit-stock').onclick=()=>{document.getElementById('stock-thai').value=data.stock.thai;document.getElementById('stock-matcha').value=data.stock.matcha;document.getElementById('stock-error').textContent='';openModal('stock-modal')};
+document.getElementById('stock-form').addEventListener('submit',e=>{e.preventDefault();const a=Number(document.getElementById('stock-thai').value),b=Number(document.getElementById('stock-matcha').value),err=document.getElementById('stock-error');if(!Number.isInteger(a)||!Number.isInteger(b)||a<sold('thai')||b<sold('matcha')){err.textContent='Stok awal tidak boleh lebih kecil dari jumlah yang sudah terjual.';return}data.stock={thai:a,matcha:b};save();closeModal('stock-modal');toast('Stok awal diperbarui.')});
+document.getElementById('save-cost').onclick=()=>{const a=document.getElementById('thai-cost').value,b=document.getElementById('matcha-cost').value;if(a===''||b===''||Number(a)<0||Number(b)<0){toast('Isi modal kedua produk dengan angka 0 atau lebih.');return}data.cost={thai:Number(a),matcha:Number(b)};save();toast('Modal produk berhasil disimpan.')};
+function csvDownload(filename,rows){const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n');const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url)}
+document.getElementById('export-transactions').onclick=()=>{const rows=[['ID','Tanggal','Pelanggan','Produk','Jumlah Cup','Harga Satuan','Total','Metode Pembayaran'],...data.transactions.map(t=>[t.id,fmtDate(t.date),t.customer,t.product==='thai'?'Thai Tea Cream Cheese':'Matcha Cream Cheese',t.qty,PRICE,t.total,t.payment])];csvDownload('CloudyCheese_Riwayat_Transaksi.csv',rows)};
+document.getElementById('export-report').onclick=()=>{const rows=[['Laporan Cloudy Cheese'],['Total omzet',revenue()],['Total modal terpakai',costTotal()],['Estimasi keuntungan',profitKnown()?profit():'Modal belum lengkap'],[],['Produk','Terjual','Omzet','Modal','Estimasi laba'],...['thai','matcha'].map(k=>[k==='thai'?'Thai Tea Cream Cheese':'Matcha Cream Cheese',sold(k),sold(k)*PRICE,sold(k)*(Number(data.cost[k])||0),sold(k)*(PRICE-(Number(data.cost[k])||0))])];csvDownload('CloudyCheese_Laporan_Penjualan.csv',rows)};
+document.getElementById('print-report').onclick=()=>window.print();
+document.getElementById('reset-data').onclick=()=>{if(confirm('Yakin reset semua riwayat transaksi? Tindakan ini tidak dapat dibatalkan.')){data.transactions=[];save();toast('Riwayat transaksi telah direset.')}};
+document.getElementById('today').textContent=new Date().toLocaleDateString('id-ID',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+renderAll();
