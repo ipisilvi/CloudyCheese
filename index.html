@@ -185,20 +185,18 @@
             <div class="panel-head">
               <div>
                 <h3>Transaksi cepat</h3>
-                <p>Catat pembelian pelanggan</p>
+                <p data-package-prices></p>
               </div>
               <span class="quick-symbol">＋</span>
             </div>
             <button class="quick-product" data-quick="thai">
               <span class="product-emoji thai-bg">T</span
-              ><span
-                ><b>Thai Tea Cream Cheese</b><small>Rp10.000 / cup</small></span
+              ><span><b>Thai Tea Cream Cheese</b></span
               ><span class="arrow">↗</span>
             </button>
             <button class="quick-product" data-quick="matcha">
               <span class="product-emoji matcha-bg">M</span
-              ><span
-                ><b>Matcha Cream Cheese</b><small>Rp10.000 / cup</small></span
+              ><span><b>Matcha Cream Cheese</b></span
               ><span class="arrow">↗</span>
             </button>
             <button class="outline-btn full" id="all-transactions">
@@ -286,7 +284,7 @@
         <div class="section-intro">
           <div>
             <h2>Stok produk</h2>
-            <p>Kelola persediaan awal dan pantau stok yang tersisa.</p>
+            <p>Harga kedua varian: <span data-package-prices></span></p>
           </div>
           <button class="outline-btn" id="edit-stock">⚙ Atur stok awal</button>
         </div>
@@ -296,7 +294,6 @@
             <div class="stock-info">
               <span class="stock-label">THAI TEA</span>
               <h3>Thai Tea Cream Cheese</h3>
-              <p>Harga jual <b>Rp10.000 / cup</b></p>
               <div class="stock-numbers">
                 <div>
                   <small>Stok awal</small><strong id="thai-initial">38</strong>
@@ -318,7 +315,6 @@
             <div class="stock-info">
               <span class="stock-label">MATCHA</span>
               <h3>Matcha Cream Cheese</h3>
-              <p>Harga jual <b>Rp10.000 / cup</b></p>
               <div class="stock-numbers">
                 <div>
                   <small>Stok awal</small
@@ -414,7 +410,7 @@
           <div class="panel-head">
             <div>
               <h3>Rincian penjualan produk</h3>
-              <p>Perbandingan hasil penjualan setiap varian.</p>
+              <p>Omzet paket campur dibagi sesuai jumlah cup tiap varian.</p>
             </div>
           </div>
           <div class="table-wrap">
@@ -471,32 +467,30 @@
               inputmode="tel"
               placeholder="Contoh: 081234567890"
           /></label>
+          <p class="package-prices">
+            <strong data-package-prices></strong><br />
+            Paket boleh campur varian dan berlaku kelipatan.
+          </p>
+          <div class="form-row">
+            <label>
+              Thai Tea Cream Cheese
+              <input id="qty-thai" type="number" min="0" step="1" value="0" />
+            </label>
+            <label>
+              Matcha Cream Cheese
+              <input id="qty-matcha" type="number" min="0" step="1" value="0" />
+            </label>
+          </div>
           <label
-            >Pilih produk<select id="product-select">
-              <option value="thai">Thai Tea Cream Cheese — Rp10.000</option>
-              <option value="matcha">Matcha Cream Cheese — Rp10.000</option>
+            >Metode pembayaran<select id="payment">
+              <option>Tunai</option>
+              <option>QRIS</option>
+              <option>Transfer</option>
             </select></label
           >
-          <div class="form-row">
-            <label
-              >Jumlah (cup)<input
-                id="quantity"
-                type="number"
-                min="1"
-                step="1"
-                value="1"
-                required /></label
-            ><label
-              >Metode pembayaran<select id="payment">
-                <option>Tunai</option>
-                <option>QRIS</option>
-                <option>Transfer</option>
-              </select></label
-            >
-          </div>
           <div class="order-total">
             <span>Total pembayaran</span
-            ><strong id="order-total">Rp10.000</strong>
+            ><strong id="order-total" aria-live="polite">Rp0</strong>
           </div>
           <div class="form-row">
             <label

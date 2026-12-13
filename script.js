@@ -1,4 +1,4 @@
-const PRICE = 10000;
+const PACKAGE_PRICES = [0, 10000, 19000, 25000];
 const SUPABASE_URL = "https://sxrowjjlfjxrurfwbtne.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY =
   "sb_publishable_Fh3FHi9vTNw3SSFNiiqpjQ_rWFInckC";
@@ -19,47 +19,16 @@ let activeReceipt = null;
 let activeReceiptBlob = null;
 
 // =====================================================
-// FORM PEMBELIAN DUA VARIAN
+// HARGA PAKET
 // =====================================================
 
-function setupBasketForm() {
-  const productSelect = document.getElementById("product-select");
-  const oldQuantity = document.getElementById("quantity");
+const packagePriceText = PACKAGE_PRICES.slice(1)
+  .map((price, index) => `${index + 1} pcs = ${money(price)}`)
+  .join(" · ");
 
-  if (!productSelect || !oldQuantity) {
-    console.error("Elemen form transaksi tidak ditemukan.");
-    return;
-  }
-
-  // Ganti pilihan satu produk menjadi dua input jumlah produk.
-  const oldProductLabel = productSelect.closest("label");
-  const paymentRow = document.getElementById("payment").closest(".form-row");
-
-  oldProductLabel.outerHTML = `
-    <div class="form-row basket-row">
-      <label>
-        Thai Tea Cream Cheese
-        <input id="qty-thai" type="number" min="0" step="1" value="0">
-      </label>
-      <label>
-        Matcha Cream Cheese
-        <input id="qty-matcha" type="number" min="0" step="1" value="0">
-      </label>
-    </div>
-  `;
-
-  // Hapus input jumlah lama.
-  oldQuantity.closest("label").remove();
-
-  // Letakkan pilihan jumlah sebelum metode pembayaran.
-  const basketRow = document.querySelector(".basket-row");
-  paymentRow.parentNode.insertBefore(basketRow, paymentRow);
-
-  document.getElementById("qty-thai").addEventListener("input", updateTotal);
-  document.getElementById("qty-matcha").addEventListener("input", updateTotal);
-}
-
-setupBasketForm();
+document.querySelectorAll("[data-package-prices]").forEach((element) => {
+  element.textContent = packagePriceText;
+});
 
 // =====================================================
 // DATABASE SUPABASE
@@ -108,6 +77,7 @@ async function loadData() {
       qtyThai,
       qtyMatcha,
       qty: qtyThai + qtyMatcha,
+      baseUnitPrice: Number(row.unit_price ?? PACKAGE_PRICES[1]),
       total: Number(row.total),
       payment: row.payment,
       paid: Number(row.paid),
@@ -201,6 +171,25 @@ function money(n) {
   }).format(n || 0);
 }
 
+function validQuantity(qty) {
+  return Number.isSafeInteger(qty) && qty >= 0;
+}
+
+function basketTotal(qty) {
+  const packageSize = PACKAGE_PRICES.length - 1;
+  return (
+    Math.floor(qty / packageSize) * PACKAGE_PRICES[packageSize] +
+    PACKAGE_PRICES[qty % packageSize]
+  );
+}
+
+function packageDiscount(transaction) {
+  return Math.max(
+    0,
+    transaction.qty * transaction.baseUnitPrice - transaction.total,
+  );
+}
+
 function esc(s) {
   return String(s ?? "").replace(
     /[&<>"']/g,
@@ -224,6 +213,22 @@ function sold(key) {
 
 function revenue() {
   return data.transactions.reduce((a, t) => a + t.total, 0);
+}
+
+function revenueByProduct() {
+  const amounts = { thai: 0, matcha: 0 };
+
+  for (const transaction of data.transactions) {
+    if (!transaction.qty) continue;
+
+    const thaiShare = Math.round(
+      (transaction.total * transaction.qtyThai) / transaction.qty,
+    );
+    amounts.thai += thaiShare;
+    amounts.matcha += transaction.total - thaiShare;
+  }
+
+  return amounts;
 }
 
 function costTotal() {
@@ -414,10 +419,11 @@ function renderReports() {
 
   document.getElementById("matcha-cost").value = data.cost.matcha ?? "";
 
+  const productRevenue = revenueByProduct();
   document.getElementById("report-body").innerHTML = ["thai", "matcha"]
     .map((k) => {
       const q = sold(k);
-      const om = q * PRICE;
+      const om = productRevenue[k];
       const mo = q * (Number(data.cost[k]) || 0);
 
       return `
@@ -472,25 +478,18 @@ function closeModal(id) {
 // =====================================================
 
 function updateTotal() {
-  const qtyThai = Math.max(
-    0,
-    Number(document.getElementById("qty-thai").value) || 0,
-  );
-
-  const qtyMatcha = Math.max(
-    0,
-    Number(document.getElementById("qty-matcha").value) || 0,
-  );
-
-  const total = (qtyThai + qtyMatcha) * PRICE;
-
-  document.getElementById("order-total").textContent = money(total);
-
+  const qtyThai = Number(document.getElementById("qty-thai").value);
+  const qtyMatcha = Number(document.getElementById("qty-matcha").value);
+  const total =
+    validQuantity(qtyThai) && validQuantity(qtyMatcha)
+      ? basketTotal(qtyThai + qtyMatcha)
+      : null;
   const paid = Number(document.getElementById("amount-paid").value) || 0;
 
-  document.getElementById("change-due").textContent = money(
-    Math.max(0, paid - total),
-  );
+  document.getElementById("order-total").textContent =
+    total === null ? "—" : money(total);
+  document.getElementById("change-due").textContent =
+    total === null ? "—" : money(Math.max(0, paid - total));
 }
 
 function newTransaction(product) {
@@ -532,7 +531,9 @@ document.querySelectorAll(".modal-backdrop").forEach((b) =>
   }),
 );
 
-document.getElementById("amount-paid").addEventListener("input", updateTotal);
+for (const id of ["qty-thai", "qty-matcha", "amount-paid"]) {
+  document.getElementById(id).addEventListener("input", updateTotal);
+}
 
 // Simpan transaksi.
 document
@@ -548,15 +549,9 @@ document
 
     const paid = Number(document.getElementById("amount-paid").value) || 0;
 
-    const total = qty * PRICE;
     const err = document.getElementById("form-error");
 
-    if (
-      !Number.isInteger(qtyThai) ||
-      !Number.isInteger(qtyMatcha) ||
-      qtyThai < 0 ||
-      qtyMatcha < 0
-    ) {
+    if (!validQuantity(qtyThai) || !validQuantity(qtyMatcha)) {
       err.textContent =
         "Jumlah masing-masing produk harus berupa bilangan bulat 0 atau lebih.";
       return;
@@ -578,6 +573,8 @@ document
       return;
     }
 
+    const total = basketTotal(qty);
+
     if (paid > 0 && paid < total) {
       err.textContent = "Uang diterima kurang dari total pembayaran.";
       return;
@@ -591,6 +588,7 @@ document
       qtyThai,
       qtyMatcha,
       qty,
+      baseUnitPrice: PACKAGE_PRICES[1],
       total,
       payment: document.getElementById("payment").value,
       paid: paid || total,
@@ -602,7 +600,7 @@ document
       qty,
       qty_thai: qtyThai,
       qty_matcha: qtyMatcha,
-      unit_price: PRICE,
+      unit_price: t.baseUnitPrice,
       total,
       payment: t.payment,
       paid: t.paid,
@@ -683,7 +681,7 @@ function receiptSvg(t) {
     ["Thai Tea", `${t.qtyThai} cup`],
     ["Matcha", `${t.qtyMatcha} cup`],
     ["Total jumlah", `${t.qty} cup`],
-    ["Harga satuan", money(PRICE)],
+    ["Diskon paket", money(packageDiscount(t))],
     ["Total", money(t.total)],
     ["Pembayaran", t.payment],
     ["Dibayar", money(t.paid)],
@@ -1012,7 +1010,8 @@ document.getElementById("export-transactions").onclick = () => {
       "Jumlah Thai Tea",
       "Jumlah Matcha",
       "Total Cup",
-      "Harga Satuan",
+      "Harga Satuan Dasar",
+      "Diskon Paket",
       "Total",
       "Metode Pembayaran",
     ],
@@ -1024,7 +1023,8 @@ document.getElementById("export-transactions").onclick = () => {
       t.qtyThai,
       t.qtyMatcha,
       t.qty,
-      PRICE,
+      t.baseUnitPrice,
+      packageDiscount(t),
       t.total,
       t.payment,
     ]),
@@ -1034,6 +1034,7 @@ document.getElementById("export-transactions").onclick = () => {
 };
 
 document.getElementById("export-report").onclick = () => {
+  const productRevenue = revenueByProduct();
   const rows = [
     ["Laporan Cloudy Cheese"],
     ["Total omzet", revenue()],
@@ -1042,13 +1043,18 @@ document.getElementById("export-report").onclick = () => {
     [],
     ["Produk", "Terjual", "Omzet", "Modal", "Estimasi laba"],
 
-    ...["thai", "matcha"].map((k) => [
-      k === "thai" ? "Thai Tea Cream Cheese" : "Matcha Cream Cheese",
-      sold(k),
-      sold(k) * PRICE,
-      sold(k) * (Number(data.cost[k]) || 0),
-      sold(k) * (PRICE - (Number(data.cost[k]) || 0)),
-    ]),
+    ...["thai", "matcha"].map((k) => {
+      const qty = sold(k);
+      const cost = qty * (Number(data.cost[k]) || 0);
+
+      return [
+        k === "thai" ? "Thai Tea Cream Cheese" : "Matcha Cream Cheese",
+        qty,
+        productRevenue[k],
+        cost,
+        productRevenue[k] - cost,
+      ];
+    }),
   ];
 
   csvDownload("CloudyCheese_Laporan_Penjualan.csv", rows);
